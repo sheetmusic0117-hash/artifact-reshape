@@ -46,5 +46,48 @@ const inf = RE.infer([
 ], 4);
 console.log('推算:', JSON.stringify(inf.subs.map(s => ({ ks: s.ks, tiers: s.tiers, auto: +s.auto.toFixed(3) }))), 'ok=', inf.ok);
 
+// 4) 初始值後驗：和獨立窮舉（每個 k 向量 × 每種有順序的檔位序列，第一個是初始）比對
+{
+  const ids = ['cr', 'cd', 'atkp', 'em'];
+  const st = ids.map(i => RE.statById[i]);
+  const cases = [[4, [10.1, 19.4, 4.1, 42]], [4, [7.4, 6.2, 14.6, 68]], [4, [5.8, 17.9, 11.7, 37]],
+                 [3, [3.5, 21, 4.1, 61]], [3, [6.6, 14, 15.7, 16]], [4, [10.1, null, 4.1, null]]];
+  let worst = 0;
+  for (const [initCount, target] of cases) {
+    const U = initCount === 4 ? 5 : 4;
+    const tol = i => (st[i].pct ? 0.05 : 0.5) + 0.006 * (U + 1);
+    const per = st.map((s, i) => { const o = {}; for (let k = 1; k <= U + 1; k++) { const q = [0, 0, 0, 0]; let L = 0; const n = 4 ** k;
+      for (let c = 0; c < n; c++) { let x = c, sum = 0; const first = x % 4;
+        for (let j = 0; j < k; j++) { sum += s.tiers[x % 4]; x = Math.floor(x / 4); }
+        if (target[i] == null || Math.abs(sum - target[i]) <= tol(i)) { L += 1 / n; q[first] += 1 / n; } }
+      o[k] = { L, q }; } return o; });
+    const post = ids.map(() => [0, 0, 0, 0]); let Z = 0;
+    for (const h of RE.multisets(U)) {
+      const ks = h.map(x => x + 1), pk = RE.multinomP(h);
+      let L = pk; for (let i = 0; i < 4; i++) L *= per[i][ks[i]].L;
+      if (!L) continue; Z += L;
+      for (let i = 0; i < 4; i++) { let o = pk; for (let j = 0; j < 4; j++) if (j !== i) o *= per[j][ks[j]].L;
+        for (let t = 0; t < 4; t++) post[i][t] += o * per[i][ks[i]].q[t]; }
+    }
+    const inf = RE.infer(ids.map((stat, i) => ({ stat, value: target[i] })), initCount);
+    for (let i = 0; i < 4; i++) for (let t = 0; t < 4; t++) worst = Math.max(worst, Math.abs(post[i][t] / Z - inf.subs[i].tierP[t]));
+  }
+  near(worst, 0, 1e-9, '初始檔位後驗 vs 窮舉（最大差）');
+}
+
+// 5) 沒填的詞條併入強化分佈（initFold），結果要和逐一列舉初始組合完全相同
+{
+  const ids = ['cr', 'cd', 'atkp', 'em'];
+  const subs = ids.map((stat, i) => ({ stat, value: [10.1, null, 4.1, null][i], w: [1, 1, 0.8, 0.5][i] }));
+  const inf = RE.infer(subs, 4);
+  const base = { subs: subs.map((s, i) => ({ stat: s.stat, w: s.w, init: inf.subs[i].auto })), upgrades: 5, guarantee: 3,
+                 conds: [{ type: 'score', min: 6.5 }, { type: 'value', sub: 0, min: 12, join: 'and' }], includeBaseline: true };
+  const a = RE.compute({ ...base, ...RE.initDistFrom(inf, subs, ids.map(() => null)) });
+  const b = RE.compute({ ...base, initDist: inf.joint.map(j => ({ p: j.p, init: j.t.map((t, i) => RE.statById[ids[i]].tiers[t]) })) });
+  let d = 0;
+  a.forEach((r, i) => { for (const k of ['P', 'meanAll', 'initScore']) d = Math.max(d, Math.abs(r[k] - b[i][k])); });
+  near(d, 0, 1e-9, '併入 vs 逐一列舉（最大差）');
+}
+
 console.log(fail ? `\n${fail} 項失敗` : '\n全部通過');
 process.exit(fail ? 1 : 0);

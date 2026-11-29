@@ -141,9 +141,12 @@
       if (r.empty) c.textContent = t('inf.empty', { v: fmtVal(st, st.avg) });
       else if (!r.known) { c.innerHTML = `<span class="warn">${t('inf.bad')}</span>`; }
       else {
+        // 初始檔位的機率分佈（只列可能的檔位）與期望值
+        const dist = r.tiers.length === 1 ? tierNames[r.tiers[0]]
+          : r.tiers.map(x => `${tierNames[x]} ${Math.round(r.tierP[x] * 100)}%`).join('・');
         c.textContent = t('inf.known', {
           ks: r.ks.join(t('or')), ups: r.ks.map(k => k - 1).join('/'),
-          tiers: r.tiers.map(x => tierNames[x]).join('/'), v: fmtVal(st, r.auto),
+          tiers: dist, v: fmtVal(st, r.auto),
         });
       }
     });
@@ -249,6 +252,8 @@
     updateInfer();
     const cfg = {
       subs: S.subs.map((s, i) => ({ stat: s.stat, init: initValue(i), w: +s.w || 0 })),
+      // 初始值用推算出的整個分佈取期望（手動指定檔位的詞條固定為指定值）
+      ...RE.initDistFrom(inferRes, S.subs, S.subs.map(s => s.tier === 'auto' ? null : +s.tier)),
       upgrades: S.initCount === 4 ? 5 : 4,
       guarantee: S.guarantee,
       conds: S.conds,
